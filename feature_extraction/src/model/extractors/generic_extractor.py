@@ -3,7 +3,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from abc import ABC, abstractmethod
-from typing import List
+from collections import defaultdict
+from typing import List, Union
 from torchvision.transforms import InterpolationMode
 from torchvision.transforms import functional as TF
 
@@ -17,6 +18,8 @@ class GenericFeatureExtractor(nn.Module, ABC):
     This class serves as a base class for feature extractors.
     It provides a common interface for feature extraction and their required attributes.
     """
+
+    mixed_sizes = False
 
     def __init__(self, model: str, pooling: str, **kwargs):
         """
@@ -33,6 +36,7 @@ class GenericFeatureExtractor(nn.Module, ABC):
         self.model = None
         self.mean = IMAGENET_MEAN
         self.std = IMAGENET_STD
+        self.pad = nn.Identity()
 
         self.pooling = pooling
         self.pooling_local = PoolingFn[pooling.upper()].get_fn(**kwargs)
@@ -56,44 +60,82 @@ class GenericFeatureExtractor(nn.Module, ABC):
         raise NotImplementedError
 
     def forward(
-        self, img: torch.Tensor, scales: List[float] = [1], rotate: List[float] = [0]
+        self,
+        img: Union[torch.Tensor, List[torch.Tensor]],
+        scales: List[float] = [1],
+        rotate: List[float] = [0],
     ) -> torch.Tensor:
         """
         Forward pass for feature extraction.
 
         Args:
-            img (torch.Tensor): Input image tensor.
+            img (Union[torch.Tensor, List[torch.Tensor]]): Input image tensor, or a list
+                of images of any size.
             scales (List[float]): List of scaling factors.
             rotate (List[float]): List of rotation angles in degrees.
 
         Returns:
             torch.Tensor: Normalized feature tensor.
         """
+        extract = (
+            self._extract_list if isinstance(img, list) else self._extract_features
+        )
+
         if scales == [1] and rotate == [0]:
-            return self.l2_norm(self._extract_features(img))
+            return self.l2_norm(extract(img))
 
         features = []
         for scale in scales:
             img_scaled = self._rescale_image(img, scale)
             for angle in rotate:
                 img_transformed = self._rotate_image(img_scaled, angle)
-                features.append(
-                    self.l2_norm(self._extract_features(img_transformed).unsqueeze(1))
-                )
+                features.append(self.l2_norm(extract(img_transformed).unsqueeze(1)))
 
         return self.l2_norm(torch.cat(features, dim=1).mean(dim=1))
 
-    def _rescale_image(self, img: torch.Tensor, scale: float) -> torch.Tensor:
+    def _extract_list(self, images: List[torch.Tensor]) -> torch.Tensor:
+        """
+        Extract features from a list of images of any size. Unless the model takes such
+        a list itself, each image is padded as the model pads its input, and the images
+        with the same size are batched, so each image gets the same input as alone.
+
+        Args:
+            images (List[torch.Tensor]): Images of any size.
+
+        Returns:
+            torch.Tensor: Extracted features, in the order of the images.
+        """
+        if self.mixed_sizes:
+            return self._extract_features(images)
+
+        images = [self.pad(image) for image in images]
+        groups = defaultdict(list)
+        for i, image in enumerate(images):
+            groups[image.shape].append(i)
+
+        features = [None] * len(images)
+        for idx in groups.values():
+            batch = torch.stack([images[i] for i in idx])
+            for i, feature in zip(idx, self._extract_features(batch)):
+                features[i] = feature
+        return torch.stack(features)
+
+    def _rescale_image(
+        self, img: Union[torch.Tensor, List[torch.Tensor]], scale: float
+    ) -> Union[torch.Tensor, List[torch.Tensor]]:
         """
         Scale the input image.
 
         Args:
-            img (torch.Tensor): Input image tensor.
+            img (Union[torch.Tensor, List[torch.Tensor]]): Input image tensor, or a list
+                of images of any size.
             scale (float): Scaling factor.
 
         Returns:
-            torch.Tensor: Scaled image tensor.
+            Union[torch.Tensor, List[torch.Tensor]]: Scaled image tensor or images.
         """
+        if isinstance(img, list):
+            return [self._rescale_image(x[None], scale)[0] for x in img]
         if scale == 1:
             return img.clone()
         return F.interpolate(
@@ -103,17 +145,22 @@ class GenericFeatureExtractor(nn.Module, ABC):
             align_corners=False,
         )
 
-    def _rotate_image(self, img: torch.Tensor, angle: float) -> torch.Tensor:
+    def _rotate_image(
+        self, img: Union[torch.Tensor, List[torch.Tensor]], angle: float
+    ) -> Union[torch.Tensor, List[torch.Tensor]]:
         """
         Rotate the input image.
 
         Args:
-            img (torch.Tensor): Input image tensor.
+            img (Union[torch.Tensor, List[torch.Tensor]]): Input image tensor, or a list
+                of images of any size.
             angle (float): Rotation angle in degrees.
 
         Returns:
-            torch.Tensor: Rotated image tensor.
+            Union[torch.Tensor, List[torch.Tensor]]: Rotated image tensor or images.
         """
+        if isinstance(img, list):
+            return [self._rotate_image(x, angle) for x in img]
         if angle == 0:
             return img.clone()
         return TF.rotate(img, angle, InterpolationMode.BILINEAR)

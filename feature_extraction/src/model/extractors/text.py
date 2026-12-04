@@ -3,12 +3,9 @@ from typing import List
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from open_clip import (
-    create_model_from_pretrained,
-    get_tokenizer,
-)
 
 from ...utils import MODEL_MAPPING
+from .facebook import TEXT_MODELS as FB_MODELS
 
 
 class TextFeatureExtractor(nn.Module):
@@ -23,19 +20,22 @@ class TextFeatureExtractor(nn.Module):
         Args:
             model (str): Name of the model.
             **kwargs: Additional arguments.
+
+        Raises:
+            ValueError: If the model is not supported.
         """
         super(TextFeatureExtractor, self).__init__()
-        if model not in MODEL_MAPPING:
-            raise ValueError(f"Backbone {model} is not supported.")
+        if model in FB_MODELS:
+            from .facebook import FBModel
 
-        model_name, pretrained = MODEL_MAPPING[model]
-        if pretrained is None:
-            self.model, _ = create_model_from_pretrained(model_name)
+            kwargs.pop("pooling", None)
+            self.model = FBModel(model=model, pooling="head", **kwargs)
+        elif model in MODEL_MAPPING:
+            from .openclip import OpenCLIPText
+
+            self.model = OpenCLIPText(*MODEL_MAPPING[model])
         else:
-            self.model, _ = create_model_from_pretrained(
-                model_name, pretrained=pretrained
-            )
-        self.tokenizer = get_tokenizer(model_name)
+            raise ValueError(f"Backbone {model} is not supported.")
 
     def forward(self, text: List[str]) -> torch.Tensor:
         """
@@ -47,10 +47,5 @@ class TextFeatureExtractor(nn.Module):
         Returns:
             torch.Tensor: Extracted text features.
         """
-        tokens = self.tokenizer(text)
-        tokens = tokens.to(next(self.model.parameters()).device)
-        with torch.amp.autocast("cuda"):
-            features = self.model.encode_text(tokens)
-            features = F.normalize(features, dim=-1)
-
-        return features
+        features = self.model._encode_text(text)
+        return F.normalize(features, dim=-1)

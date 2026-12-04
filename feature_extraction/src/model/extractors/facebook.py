@@ -1,19 +1,38 @@
-import math
+import sys
+import timm
 import torch
-import itertools
 import torch.nn as nn
 import torch.nn.functional as F
 
 from einops import rearrange
 from functools import partial
+from typing import List
 
 from .generic_extractor import GenericFeatureExtractor
 from ...datasets.transforms import MultiplierPadding
 
+# timm models with the weights of the DINOv3 release.
 MODEL_WEIGHTS = {
-    "dinov3_vitb16": "https://dl.fbaipublicfiles.com/dinov3",
-    "dinov3_vitl16": "https://dl.fbaipublicfiles.com/dinov3",
+    "dinov3_vitb16": "vit_base_patch16_dinov3.lvd1689m",
+    "dinov3_vitl16": "vit_large_patch16_dinov3.lvd1689m",
 }
+
+# dino.txt models: torch.hub repository, entry point and patch size.
+DINOTXT_WEIGHTS = {
+    "dinov2_vitl14_reg4_dinotxt": (
+        "facebookresearch/dinov2",
+        "dinov2_vitl14_reg4_dinotxt_tet1280d20h24l",
+        14,
+    ),
+    "dinov3_vitl16_dinotxt": (
+        "facebookresearch/dinov3",
+        "dinov3_vitl16_dinotxt_tet1280d20h24l",
+        16,
+    ),
+}
+
+# Models that also encode text.
+TEXT_MODELS = list(DINOTXT_WEIGHTS)
 
 
 class FBModel(GenericFeatureExtractor):
@@ -32,6 +51,7 @@ class FBModel(GenericFeatureExtractor):
             raise NotImplementedError("Only 'head' pooling is implemented for SwAV")
 
         self.model = self._get_model()
+        self.pad = getattr(self.model, "pad", nn.Identity())
 
     def _get_model(self) -> nn.Module:
         """
@@ -43,7 +63,9 @@ class FBModel(GenericFeatureExtractor):
         Raises:
             NotImplementedError: If the model name is not recognized.
         """
-        if "dinov3" in self.name:
+        if "dinotxt" in self.name:
+            return DINOTxt(name=self.name)
+        elif "dinov3" in self.name:
             return DINOv3(name=self.name)
         elif "dinov2" in self.name:
             return DINOv2(name=self.name)
@@ -69,10 +91,20 @@ class FBModel(GenericFeatureExtractor):
         if "head" == self.pooling or "dino" not in self.name:
             return self.model(x)
 
-        x, tokens = self.model(x, True)
-        if self.pooling == "head":
-            return x
+        _, tokens = self.model(x, True)
         return self.pooling_local(tokens)
+
+    def _encode_text(self, text: List[str]) -> torch.Tensor:
+        """
+        Extract features from text, for the models in TEXT_MODELS.
+
+        Args:
+            text (List[str]): List of text strings.
+
+        Returns:
+            torch.Tensor: Text features.
+        """
+        return self.model._encode_text(text)
 
 
 class DINO(nn.Module):
@@ -148,16 +180,21 @@ class DINOv2(nn.Module):
 class DINOv3(nn.Module):
     def __init__(self, name: str):
         """
-        Initialize the DINOv3 model.
+        Initialize the DINOv3 model, from the timm port of the released weights. The
+        embedding is the normalized class token, as in the original model.
 
         Args:
             name (str): Name of the DINOv3 model.
         """
         super(DINOv3, self).__init__()
-        self.model = torch.hub.load(
-            "facebookresearch/dinov3", name, weights=MODEL_WEIGHTS[name]
+        self.model = timm.create_model(
+            MODEL_WEIGHTS[name],
+            pretrained=True,
+            num_classes=0,
+            global_pool="token",
+            dynamic_img_size=True,
         )
-        self.pad = MultiplierPadding(16 if "16" in name else 0)
+        self.pad = MultiplierPadding(16)
 
     def forward(self, x: torch.Tensor, return_patch_token: bool = False):
         """
@@ -175,11 +212,65 @@ class DINOv3(nn.Module):
         if not return_patch_token:
             return self.model(x)
 
-        x, cls_token = self.model.get_intermediate_layers(
-            x, return_class_token=True, reshape=True
-        )[-1]
+        h, w = x.shape[-2] // 16, x.shape[-1] // 16
+        x = self.model.forward_features(x)
+        cls_token = x[:, 0]
+        x = rearrange(
+            x[:, self.model.num_prefix_tokens :], "b (h w) d -> b d h w", h=h, w=w
+        )
 
         return cls_token, x
+
+
+class DINOTxt(nn.Module):
+    def __init__(self, name: str):
+        """
+        Initialize a dino.txt model: a DINOv2 or DINOv3 ViT-L backbone with a vision
+        head aligned to a text encoder. The embedding is the class token and the mean
+        patch token of the head, concatenated. Both releases tokenize with their own
+        copy of OpenAI CLIP's tokenizer.
+
+        Args:
+            name (str): Name of the model, a key of DINOTXT_WEIGHTS.
+        """
+        super(DINOTxt, self).__init__()
+        if name not in DINOTXT_WEIGHTS:
+            raise NotImplementedError(f"Model '{name}' is not implemented.")
+        repo, entry, patch_size = DINOTXT_WEIGHTS[name]
+        if "dinov3" in repo:
+            self.model, self.tokenizer = torch.hub.load(repo, entry)
+        else:
+            self.model = torch.hub.load(repo, entry)
+            self.tokenizer = sys.modules["dinov2.hub.dinotxt"].get_tokenizer()
+        self.pad = MultiplierPadding(patch_size)
+
+    def forward(self, x: torch.Tensor, return_patch_token: bool = False):
+        """
+        Extract features from the input tensor.
+
+        Args:
+            x (torch.Tensor): Input tensor.
+            return_patch_token (bool): Whether to return patch tokens (not supported).
+
+        Returns:
+            torch.Tensor: Extracted features.
+        """
+        if return_patch_token:
+            raise NotImplementedError("Only 'head' pooling is implemented for dino.txt")
+        return self.model.encode_image(self.pad(x))
+
+    def _encode_text(self, text: List[str]) -> torch.Tensor:
+        """
+        Extract features from text.
+
+        Args:
+            text (List[str]): List of text strings.
+
+        Returns:
+            torch.Tensor: Text features.
+        """
+        tokens = self.tokenizer.tokenize(text).to(next(self.parameters()).device)
+        return self.model.encode_text(tokens)
 
 
 class SwAV(nn.Module):

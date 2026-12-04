@@ -2,11 +2,42 @@ import math
 import types
 import torch
 import open_clip
+import torch.nn as nn
 import torch.nn.functional as F
 
 from einops import rearrange
+from typing import List, Optional
 
 from .generic_extractor import GenericFeatureExtractor
+
+
+class OpenCLIPText(nn.Module):
+    def __init__(self, model_name: str, pretrained: Optional[str] = None):
+        """
+        Initialize the OpenCLIP text encoder.
+
+        Args:
+            model_name (str): Name of the OpenCLIP model.
+            pretrained (str, optional): Name of the pretrained weights.
+        """
+        super(OpenCLIPText, self).__init__()
+        self.model, _ = open_clip.create_model_from_pretrained(
+            model_name, pretrained=pretrained
+        )
+        self.tokenizer = open_clip.get_tokenizer(model_name)
+
+    def _encode_text(self, text: List[str]) -> torch.Tensor:
+        """
+        Extract features from text.
+
+        Args:
+            text (List[str]): List of text strings.
+
+        Returns:
+            torch.Tensor: Text features.
+        """
+        tokens = self.tokenizer(text).to(next(self.model.parameters()).device)
+        return self.model.encode_text(tokens)
 
 
 class OpenClipModel(GenericFeatureExtractor):

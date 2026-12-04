@@ -8,7 +8,6 @@ import torch
 import torch.nn.functional as F
 
 from functools import partial
-from collections import defaultdict
 from PIL import Image, ImageOps
 from torch.utils.data import Dataset, DataLoader
 from typing import Callable, List, Optional, Tuple, Union
@@ -54,29 +53,23 @@ def merge_id_shard(sample: dict) -> dict:
     return sample
 
 
-def collate_batches(
+def collate_list(
     batch: List[Tuple[torch.Tensor, str]],
-) -> Tuple[List[torch.Tensor], List[List[str]]]:
+) -> Tuple[List[torch.Tensor], List[str]]:
     """
-    Groups images by aspect ratio and stacks them into batches.
-    This ensures that images with similar aspect ratios are batched together,
-    which can improve efficiency during processing.
+    Collates a batch into a list of images and a list of their IDs.
+    The images are of different sizes, which the feature extractor batches itself;
+    they are sorted by size, so that images of the same size fall in the same batch.
+
+    Args:
+        batch (list): A list of tuples, where each tuple contains an image tensor and its corresponding ID.
+
     Returns:
-        - A list of image tensors grouped by aspect ratio.
-        - A list of corresponding image IDs.
+        tuple: A tuple containing a list of image tensors and a list of their corresponding IDs.
     """
-    aspect_ratios = defaultdict(list)
+    batch = sorted(batch, key=lambda sample: tuple(sample[0].shape))
     images, image_ids = zip(*batch)
-    for image, image_id in zip(images, image_ids):
-        D, H, W = image.shape
-        ar = H / W
-        aspect_ratios[ar].append((image, image_id))
-    all_images, all_image_ids = [], []
-    for _, v in aspect_ratios.items():
-        images, image_ids = zip(*v)
-        all_images.append(torch.stack(images))
-        all_image_ids.append(image_ids)
-    return all_images, all_image_ids
+    return list(images), list(image_ids)
 
 
 def get_wds_dataset(
@@ -130,7 +123,8 @@ def get_wds_dataset(
         shuffle=False,
         num_workers=num_workers,
         persistent_workers=True,
-        collate_fn=collate_batches,
+        collate_fn=collate_list,
+        pin_memory=True,
     )
 
     return dataloader, dataset
@@ -175,7 +169,8 @@ def get_image_dataset(
         batch_size=batch_size,
         shuffle=False,
         num_workers=num_workers,
-        collate_fn=collate_batches,
+        collate_fn=collate_list,
+        pin_memory=True,
     )
 
     return dataloader, dataset

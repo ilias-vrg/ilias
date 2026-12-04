@@ -35,7 +35,7 @@ sbatch scripts/run_slurm.sh "$ILIAS_ROOT" "$YFCC_ROOT" "$FEATURE_ROOT" timm deit
 # DeiT3 III large imagenet1k
 sbatch scripts/run_slurm.sh "$ILIAS_ROOT" "$YFCC_ROOT" "$FEATURE_ROOT" timm deit3_large_patch16_224.fb_in1k head 384 false
 # OAI-CLIP ResNet50
-sbatch scripts/run_slurm.sh "$ILIAS_ROOT" "$YFCC_ROOT" "$FEATURE_ROOT" och RN50.openai head 384 true
+sbatch scripts/run_slurm.sh "$ILIAS_ROOT" "$YFCC_ROOT" "$FEATURE_ROOT" oc RN50.openai head 384 true
 # OAI-CLIP ViT-B/16
 sbatch scripts/run_slurm.sh "$ILIAS_ROOT" "$YFCC_ROOT" "$FEATURE_ROOT" timm vit_base_patch16_clip_224.openai head 384 true
 # OAI-CLIP ViT-L/16

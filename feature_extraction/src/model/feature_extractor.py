@@ -13,7 +13,7 @@ class FeatureExtractor(enum.Enum):
     TIMM = enum.auto()
     TV = enum.auto()
     HF = enum.auto()
-    OCH = enum.auto()
+    OC = enum.auto()
     FB = enum.auto()
     CVN = enum.auto()
     UNC = enum.auto()
@@ -57,7 +57,7 @@ class FeatureExtractor(enum.Enum):
             self.TIMM: self._get_timm,
             self.TV: self._get_tv,
             self.HF: self._get_hf,
-            self.OCH: self._get_openclip,
+            self.OC: self._get_openclip,
             self.FB: self._get_fb,
             self.CVN: self._get_cvnet,
             self.UNC: self._get_unic,

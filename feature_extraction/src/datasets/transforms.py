@@ -142,11 +142,11 @@ class MultiplierPadding(nn.Module):
         pad_size_right = pad_size - pad_size_left
         return pad_size_left, pad_size_right
 
-    @torch.inference_mode()
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # Apply padding to the input tensor.
+        # Apply padding to the last two dimensions (width, height) of the input tensor,
+        # a single image (C, H, W) or a batch (B, C, H, W).
         pads = list(
-            itertools.chain.from_iterable(self._get_pad(s) for s in x.shape[:1:-1])
+            itertools.chain.from_iterable(self._get_pad(s) for s in x.shape[:-3:-1])
         )
         return F.pad(x, pads)
 
@@ -175,7 +175,6 @@ class CenterPadding(nn.Module):
         pad_size_right = pad_size - pad_size_left
         return pad_size_left, pad_size_right
 
-    @torch.inference_mode()
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         pads = list(
             itertools.chain.from_iterable(

@@ -24,7 +24,7 @@ from src.model.pooling import PoolingFn
 
 
 @torch.no_grad()
-def extract_features(
+def extract_image_features(
     extractor: nn.Module, loader: DataLoader, args
 ) -> Tuple[np.ndarray, List[str]]:
     """
@@ -44,40 +44,44 @@ def extract_features(
     pbar = tqdm(loader, desc="extracting")
     index, features = [], []
 
-    for batches in pbar:
-        # The loader returns a tuple where the first element contains images
-        # and the second element contains image IDs.
-        for images, image_ids in zip(*batches):
-            # Process images in sub-batches defined by args.batch_size.
-            for bimgs in utils.batching(images, args.batch_size):
-                bimgs = bimgs.cuda()
-                # Use automatic mixed precision if enabled.
-                with torch.amp.autocast("cuda", enabled=args.comp_fp16):
-                    scales = [0.707, 1, 1.414] if args.multiscale else [1]
-                    rotations = [0, 90, 180, 270] if args.multirotate else [0]
-                    feat = extractor(bimgs, scales, rotations)
-                # Optionally cast features to half-precision before returning.
-                if args.store_fp16:
-                    feat = feat.half()
-                features.append(feat.cpu().numpy())
-            index.extend(image_ids)
+    for images, image_ids in pbar:
+        # The loader returns a list of images of different sizes and their IDs; the
+        # extractor batches the images of the same size itself. Process images in
+        # sub-batches defined by args.batch_size.
+        for bimgs in utils.batching(images, args.batch_size):
+            bimgs = [img.cuda(non_blocking=True) for img in bimgs]
+            # Use automatic mixed precision if enabled.
+            with torch.amp.autocast("cuda", enabled=args.comp_fp16):
+                scales = [0.707, 1, 1.414] if args.multiscale else [1]
+                rotations = [0, 90, 180, 270] if args.multirotate else [0]
+                feat = extractor(bimgs, scales, rotations)
+            # Optionally cast features to half-precision before returning.
+            if args.store_fp16:
+                feat = feat.half()
+            features.append(feat.cpu().numpy())
+        index.extend(image_ids)
         pbar.set_postfix(last_image=index[-1], total=len(index))
     return np.concatenate(features, axis=0), index
 
 
 @torch.no_grad()
-def extract_text_features(model: nn.Module, descriptions: List[str]) -> np.ndarray:
+def extract_text_features(
+    model: nn.Module, descriptions: List[str], args
+) -> np.ndarray:
     """
     Extract features from descriptions using the specified model and tokenizer.
 
     Args:
         model (nn.Module): The model to use for feature extraction.
         descriptions (List[str]): A list of text descriptions to extract features from.
+        args: Command-line arguments containing the float precision settings.
 
     Returns:
         np.ndarray: A NumPy array containing the extracted features.
     """
-    features = model(descriptions)
+    # Use automatic mixed precision if enabled.
+    with torch.amp.autocast("cuda", enabled=args.comp_fp16):
+        features = model(descriptions)
 
     return features.cpu().numpy()
 
@@ -156,7 +160,7 @@ def extract_yfcc(extractor: nn.Module, preprocessing: transforms.Compose, args) 
             selected_ids=args.selected_ids,
         )
 
-        features, index = extract_features(extractor, loader, args)
+        features, index = extract_image_features(extractor, loader, args)
         store_features(features, index, hdf5_name, args.hdf5_compression)
 
         processed_tars.extend(tar_batch)
@@ -192,7 +196,7 @@ def extract_ilias(
     )
 
     print(f"\n> extract features for {len(dataset)} images")
-    features, index = extract_features(extractor, loader, args)
+    features, index = extract_image_features(extractor, loader, args)
 
     if args.selected_ids is None:
         idx = np.argsort(index)
@@ -234,7 +238,7 @@ def extract_descriptions(extractor: nn.Module, args) -> None:
     instances, descriptions = get_intstance_descriptions(args.dataset_dir)
 
     print(f"\n> extract features for {len(descriptions)} text descriptions")
-    features = extract_text_features(extractor, descriptions)
+    features = extract_text_features(extractor, descriptions, args)
 
     # Prepare the HDF5 file name.
     hdf5_file = target_dir / f"{args.hdf5_name}_{args.partition}.hdf5"
@@ -246,33 +250,42 @@ def main(args) -> None:
     """
     Main function to orchestrate feature extraction for the specified dataset.
 
-    Loads the feature extractor model, applies preprocessing, and then triggers
-    extraction and storage for either the YFCC100M or ILIAS dataset based on the partition.
+    Loads the feature extractor model once, applies preprocessing, and then triggers
+    extraction and storage for either the YFCC100M or ILIAS dataset for each of the
+    partitions.
 
     Args:
         args: Command-line arguments containing configurations for model, dataset, and extraction.
     """
+    partitions = args.partition
+    assert (
+        args.selected_ids is None or len(partitions) == 1
+    ), "'selected_ids' lists the images of a single partition"
+
     print("\n> loading model")
     extractor = FeatureExtractor[args.framework.upper()].get_model(**vars(args))
     extractor = extractor.cuda().eval()
 
-    if args.partition == "text_queries":
-        return extract_descriptions(extractor, args)
-
-    preprocessing = InferenceTransforms[args.transforms.upper()].get_transforms(
-        mean=extractor.mean, std=extractor.std, **vars(args)
-    )
-    print("\n> preprocessing transforms:")
-    print(preprocessing)
+    if partitions != ["text_queries"]:
+        preprocessing = InferenceTransforms[args.transforms.upper()].get_transforms(
+            mean=extractor.mean, std=extractor.std, **vars(args)
+        )
+        print("\n> preprocessing transforms:")
+        print(preprocessing)
 
     # Load image ids from file if specified.
     if args.selected_ids is not None:
         args.selected_ids = utils.load_image_ids(args.selected_ids)
 
-    if args.partition == "distractors":
-        return extract_yfcc(extractor, preprocessing, args)
-    else:
-        return extract_ilias(extractor, preprocessing, args)
+    for partition in partitions:
+        print(f"\n> partition: {partition}")
+        args.partition = partition
+        if partition == "text_queries":
+            extract_descriptions(extractor, args)
+        elif partition == "distractors":
+            extract_yfcc(extractor, preprocessing, args)
+        else:
+            extract_ilias(extractor, preprocessing, args)
 
 
 if __name__ == "__main__":
@@ -292,9 +305,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "--partition",
         type=str,
-        default="image_queries",
+        nargs="+",
+        default=["image_queries"],
         choices=["image_queries", "text_queries", "positives", "distractors", "uned"],
-        help="Dataset partition to extract features from",
+        help="Dataset partitions to extract features from, with the model loaded once",
     )
     parser.add_argument(
         "--hdf5_dir",
