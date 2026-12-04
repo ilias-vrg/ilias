@@ -27,6 +27,39 @@ You can find instructions for downloading ILIAS and relevant code for the variou
 * [linear adaptation](linear_adaptation)
 * [re-ranking](local_reranking)
 
+## Model zoo
+
+The models used in our paper can be loaded together with their linear adaptation layers through `torch.hub`. The backbone weights and the [adaptation layers](https://vrg.fel.cvut.cz/ilias_data/lin_adapt_layers/) are downloaded automatically.
+
+```python
+import torch
+from PIL import Image
+
+model, preprocess = torch.hub.load("ilias-vrg/ilias", "adapted_model", "vit_large_patch16_siglip_384.webli")
+model = model.cuda()
+
+query = Image.open("misc/query.jpg").convert("RGB")
+query = preprocess(query).cuda()
+
+db = Image.open("misc/db.jpg").convert("RGB")
+db = preprocess(db).cuda()
+
+with torch.no_grad(), torch.autocast("cuda"):
+    query_features = model(query)  # L2-normalized adapted descriptors
+    db_features = model(db)
+
+similarity = query_features @ db_features.T  # cosine similarity
+print(f"similarity: {similarity.item():.4f}")  # similarity: 0.5310
+```
+
+The framework, pooling and resolution used in our paper are selected automatically for each model. The available models are listed with
+
+```python
+torch.hub.load("ilias-vrg/ilias", "model_zoo")  # {model: {"name", "framework", "pooling", "resolution"}}
+```
+
+Pass `lin_adapt=False` to get the plain backbone. The packages in the [feature extraction](feature_extraction) requirements need to be installed.
+
 ## Citation
 
 If you use ILIAS in your research or find our work helpful, please consider citing our paper and starring this repo

@@ -196,8 +196,6 @@ python feature_extraction/extract.py \
 
 * Edit the above scripts providing the local paths that the dataset is stored.
 
-* [**note**] To extract descriptors using DINOv3, edit [here](src/model/extractors/facebook.py#L13) the corresponding model URLs [provided by Meta](https://ai.meta.com/resources/models-and-libraries/dinov3-downloads/).
-
 ### Extracted feaures
 
 * We provide the extracted features for some selected models [here](https://vrg.fel.cvut.cz/ilias_data/features/).
