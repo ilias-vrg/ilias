@@ -358,13 +358,14 @@ if __name__ == "__main__":
         "--batch_size",
         type=int,
         default=128,
-        help="Batch size used for feature extraction",
+        help="Batch size of the model's forward pass (GPU memory); each DataLoader "
+        "batch is split into sub-batches of this size",
     )
     parser.add_argument(
         "--webdl_batch_size",
         type=int,
-        default=128,
-        help="Batch size for the DataLoader",
+        default=None,
+        help="Batch size for the DataLoader (host RAM); defaults to --batch_size",
     )
     parser.add_argument(
         "--transforms",
@@ -458,6 +459,21 @@ if __name__ == "__main__":
         help="Store binarized local features if True",
     )
     args = parser.parse_args()
+
+    # The DataLoader yields webdl_batch_size images, which extraction splits into
+    # sub-batches of batch_size, and the extractor into groups of same-size images:
+    # batch_size has no effect beyond webdl_batch_size.
+    if args.webdl_batch_size is None:
+        print(
+            f"WARNING: --webdl_batch_size not given: the DataLoader uses --batch_size "
+            f"{args.batch_size} as well"
+        )
+        args.webdl_batch_size = args.batch_size
+    elif args.webdl_batch_size < args.batch_size:
+        print(
+            f"WARNING: --webdl_batch_size {args.webdl_batch_size} < --batch_size "
+            f"{args.batch_size}: the GPU batch is effectively {args.webdl_batch_size}"
+        )
 
     print("\nInput arguments")
     print("---------------")
