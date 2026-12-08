@@ -67,7 +67,7 @@ python feature_extraction/extract.py \
 
 ```bash
 python linear_adaptation/train_lin_adapt.py \
-   --uned_features_path </path/to/hdf5/uned/embeddings/> \
+   --uned_features_path </path/to/hdf5/uned/embeddings> \
    --uned_info_path misc/uned_paths_1M.txt \
    --adaptation_layer_dim <output_dims> \
    --num_epochs <number_of_epochs> \

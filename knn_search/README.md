@@ -66,11 +66,11 @@ python knn_search/search.py \
 ```bash
 python knn_search/search.py \
    --query_hdf5 /path/to/hdf5/features_image_queries.hdf5 \
-   --positive_hdf5 /path/to/hdf5/features_positive.hdf5 \
+   --positive_hdf5 /path/to/hdf5/features_positives.hdf5 \
    --distractor_hdf5 /path/to/hdf5/features_distractors_{idx}.hdf5 \
    --k 1000 \
    --total_distractors 100 \
-   --save_path /path/to/similarities/ \
+   --save_dir /path/to/similarities/ \
    --save_name similarities \
    --save_as json \
    --lin_adapt_path /path/to/lin_adapt_layers/vit_large_patch16_siglip_384.webli.pth

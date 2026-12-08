@@ -42,12 +42,12 @@ pip install -r evaluation/requirements.txt
 * Make sure that the `image_ids` folder exists in the dataset directory. Otherwise, run the following command:
 
 ```bash
-bash download_ids.sh /path/to/dataset/
+bash evaluation/download_ids.sh /path/to/dataset/
 ```
 
 ## Usage
 
-* Run the `evaluation.py` script providing the file of similarities in either `json` or `pickle` format, and the dataset directory:
+* Run the `evaluate.py` script providing the file of similarities in either `json` or `pickle` format, and the dataset directory:
 
 ```bash
 python evaluation/evaluate.py \

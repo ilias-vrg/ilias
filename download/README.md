@@ -7,19 +7,19 @@ The ILIAS dataset is hosted on our servers and is accessible via [this portal](h
 * Run this script to download the full dataset.
 
 ```bash
-bash download_ilias.sh
+bash download/download_ilias.sh
 ```
 
 * You can provide arguments to the script to specify the directory to store ILIAS (default: `./ilias`), the number of YFCC100M shards to download (default: `0`, i.e. all shards), and the number of retries per shard if the downloaded shard is corrupted (default: `1`).
 
 ```bash
-bash download_ilias.sh <ilias_dir> <num_of_yfcc100m_shards> <num_of_retries>
+bash download/download_ilias.sh <ilias_dir> <num_of_yfcc100m_shards> <num_of_retries>
 ```
 
 e.g. 
 
 ```bash
-bash download_ilias.sh /path/to/ilias 2 3
+bash download/download_ilias.sh /path/to/ilias 2 3
 ```
 
 ## Dataset structure
@@ -38,7 +38,7 @@ ilias_core
     │   └── Txxx.txt
     └── pos
         ├── Pxxx_zz.jpg
-        ├── Pxxx_zz_bbox.png
+        ├── Pxxx_zz_bbox.txt
         └── Pxxx_zz_url.txt (optional)
 ```
 

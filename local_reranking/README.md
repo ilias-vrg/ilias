@@ -38,7 +38,7 @@ Ensure the following are installed on your system:
 * [Optional] Generate a shortlist as `image_ids` in the form of txt file with newline-separated image paths. These shortlist files can be created via a helper script that accepts the global ranking similarity file created by the `knn_search` module:
 
 ```bash
-python scripts/get_shortlist.py \
+python local_reranking/scripts/get_shortlist.py \
   --similarity_file </path/to/results/file/> \
   --save_dir </path/to/shortlist>
 ```
@@ -59,16 +59,18 @@ python feature_extraction/extract.py \
   --store_fp16 false \
   --comp_fp16 true \
   --hdf5_name local_features \
-  --image_ids </path/to/shortlist>
+  --selected_ids </path/to/shortlist/file>
 ```
+
+* `selected_ids` is optional and restricts the extraction to a shortlist: provide `positive_shortlist.txt` for the `positives` partition and `distractor_shortlist.txt` for the `distractors` partition, as created by `get_shortlist.py` in its `save_dir`.
 
 * After pre-extracting the features, run the `rerank.py` script with the following arguments:
 
 ```bash
-python local_reranking/rerank.py
+python local_reranking/rerank.py \
    --similarity_file </path/to/results/file> \
-   --query_hdf5 /path/to/hdf5/features_image_queries.hdf5 \
-   --positive_hdf5 /path/to/hdf5/features_positive.hdf5 \
+   --query_hdf5 /path/to/hdf5/local_features_image_queries.hdf5 \
+   --positive_hdf5 /path/to/hdf5/local_features_positives.hdf5 \
    --distractor_hdf5 </path/to/distractor/hdf5> \
    --total_distractors <number_of_hdf5_files> \
    --batch_size <num_pairs_processed_at_once> \
@@ -96,7 +98,7 @@ python local_reranking/rerank.py \
    --num_workers 4 \
    --lamb 0.35 \
    --temp 0.1 \
-   --save_path /path/to/similarities/ \
+   --save_dir /path/to/similarities/ \
    --save_name local_similarities \
    --save_as json \
    --use_gpu
